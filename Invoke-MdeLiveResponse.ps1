@@ -208,6 +208,26 @@ function Copy-StreamBounded {
     $true
 }
 
+function Format-LastSeen {
+    <# Renders a device's lastSeen as local time plus its age, e.g.
+       '2026-12-01 05:00:00 -05:00 (1d 3h ago)'. ConvertFrom-Json yields a UTC DateTime
+       for 'Z' timestamps and an Unspecified one without; the API reports UTC either way. #>
+    param($Value, [datetime]$Now = (Get-Date))
+    if (-not $Value) { return 'never' }
+    $when = if ($Value -is [datetime]) { $Value } else {
+        [datetime]::Parse([string]$Value, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
+    }
+    if ($when.Kind -eq 'Unspecified') { $when = [datetime]::SpecifyKind($when, 'Utc') }
+    $local = [DateTimeOffset]$when.ToLocalTime()
+    $age = $Now - $local.LocalDateTime
+    $ago = if ($age.TotalMinutes -lt 1) { 'just now' }
+        elseif ($age.TotalHours -lt 1) { '{0}m ago' -f $age.Minutes }
+        elseif ($age.TotalDays -lt 1) { '{0}h {1}m ago' -f $age.Hours, $age.Minutes }
+        else { '{0}d {1}h ago' -f [int][Math]::Floor($age.TotalDays), $age.Hours }
+    '{0} ({1})' -f $local.ToString('yyyy-MM-dd HH:mm:ss zzz', [Globalization.CultureInfo]::InvariantCulture), $ago
+}
+
 function Unprotect-SecureString {
     param([securestring]$Secure)
     [System.Net.NetworkCredential]::new('', $Secure).Password
@@ -1004,8 +1024,12 @@ function Invoke-ConsoleLine {
         'open' {
             if (-not $rest) { Write-Usage 'Usage: open <deviceName|machineId>'; break }
             $script:Machine = Resolve-MdeMachine -Name $rest
-            Write-Transcript @{ event = 'retarget'; machine = $script:Machine.computerDnsName; machineId = $script:Machine.id }
+            Write-Transcript @{
+                event = 'retarget'; machine = $script:Machine.computerDnsName; machineId = $script:Machine.id
+                lastSeen = $script:Machine.lastSeen
+            }
             Write-Status "Now targeting $($script:Machine.computerDnsName)" 'Good'
+            Write-Status "  last seen $(Format-LastSeen $script:Machine.lastSeen)" 'Dim'
             break
         }
 
@@ -1205,7 +1229,7 @@ function Start-Repl {
     Write-Status "Live Response session context established." 'Good'
     Write-Host ("  device : {0}  ({1})" -f $script:Machine.computerDnsName, $script:Machine.osPlatform)
     Write-Host ("  id     : {0}" -f $script:Machine.id)
-    Write-Host ("  health : {0}   last seen {1}" -f $script:Machine.healthStatus, $script:Machine.lastSeen)
+    Write-Host ("  health : {0}   last seen {1}" -f $script:Machine.healthStatus, (Format-LastSeen $script:Machine.lastSeen))
     Write-Host ("  log    : {0}" -f $script:LogFile) -ForegroundColor DarkGray
     Write-Host '  Type "help" for commands. Each command is a tenant-logged machine action.' -ForegroundColor DarkGray
     Write-Host ''

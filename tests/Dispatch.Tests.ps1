@@ -24,7 +24,7 @@ BeforeAll {
     }
 
     foreach ($name in 'Invoke-MdeApi', 'Get-RetryAfterSecond', 'Invoke-ConsoleLine', 'Invoke-LibraryCommand', 'Split-CommandLine', 'Build-ChainedCommand', 'Write-Usage',
-        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256') {
+        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256', 'Format-LastSeen') {
         $fn = $ast.Find({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -128,6 +128,38 @@ Describe 'Resolve-MdeMachine' {
         $id = 'A' * 40
         Mock Invoke-MdeApi -ParameterFilter { $Path -eq "api/machines/$id" } { New-Machine 'byid' (Get-Date) }
         (Resolve-MdeMachine -Name " $id ").computerDnsName | Should -Be 'byid'
+    }
+}
+
+Describe 'Format-LastSeen' {
+    BeforeAll {
+        $now = [datetime]'2026-12-02T12:00:00'
+        $utc = { param([datetime]$Local) $Local.ToUniversalTime() }
+    }
+
+    It 'returns never for a missing value' {
+        Format-LastSeen $null | Should -Be 'never'
+    }
+
+    It 'shows local time and age in days and hours' {
+        $seen = & $utc $now.AddDays(-2).AddHours(-3).AddMinutes(-5)
+        Format-LastSeen $seen -Now $now | Should -BeLike "$($now.AddDays(-2).AddHours(-3).AddMinutes(-5).ToString('yyyy-MM-dd HH:mm:ss')) * (2d 3h ago)"
+    }
+
+    It 'shows hours and minutes within a day' {
+        Format-LastSeen (& $utc $now.AddHours(-4).AddMinutes(-12)) -Now $now | Should -BeLike '*(4h 12m ago)'
+    }
+
+    It 'shows minutes within an hour, and just now under a minute' {
+        Format-LastSeen (& $utc $now.AddMinutes(-7)) -Now $now | Should -BeLike '*(7m ago)'
+        Format-LastSeen (& $utc $now.AddSeconds(-20)) -Now $now | Should -BeLike '*(just now)'
+    }
+
+    It 'treats an Unspecified DateTime and a bare string as UTC' {
+        $seen = & $utc $now.AddHours(-1)
+        $unspec = [datetime]::SpecifyKind($seen, 'Unspecified')
+        Format-LastSeen $unspec -Now $now | Should -BeLike '*(1h 0m ago)'
+        Format-LastSeen $seen.ToString('yyyy-MM-ddTHH:mm:ss') -Now $now | Should -BeLike '*(1h 0m ago)'
     }
 }
 
@@ -273,6 +305,21 @@ Describe 'Invoke-ConsoleLine' {
     It 'returns false for exit and quit' {
         Invoke-ConsoleLine 'exit' | Should -BeFalse
         Invoke-ConsoleLine 'QUIT' | Should -BeFalse
+    }
+
+    It 'shows the last contact time when opening a device' {
+        $seen = [datetime]::SpecifyKind([datetime]'2026-12-01T10:00:00', 'Utc')
+        Mock Resolve-MdeMachine { [pscustomobject]@{ id = 'm2'; computerDnsName = 'host2'; lastSeen = $seen } }
+        Invoke-ConsoleLine 'open host2' | Should -BeTrue
+        $script:Machine.id | Should -Be 'm2'
+        $expected = $seen.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+        Should -Invoke Write-Status -ParameterFilter { $Message -like "  last seen $expected*ago)" }
+    }
+
+    It 'says never when an opened device has not reported lastSeen' {
+        Mock Resolve-MdeMachine { [pscustomobject]@{ id = 'm2'; computerDnsName = 'host2'; lastSeen = $null } }
+        Invoke-ConsoleLine 'open host2' | Out-Null
+        Should -Invoke Write-Status -ParameterFilter { $Message -eq '  last seen never' }
     }
 
     It 'returns true for a blank line' {
