@@ -24,7 +24,7 @@ BeforeAll {
     }
 
     foreach ($name in 'Invoke-MdeApi', 'Get-RetryAfterSecond', 'Invoke-ConsoleLine', 'Invoke-LibraryCommand', 'Split-CommandLine', 'Build-ChainedCommand', 'Write-Usage',
-        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256', 'Format-LastSeen') {
+        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256', 'Format-LastSeen', 'Get-MachineActionPath') {
         $fn = $ast.Find({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -472,6 +472,16 @@ Describe 'Invoke-ConsoleLine' {
             { Invoke-ConsoleLine 'result act9 5' } | Should -Throw '*index must be 0-2*'
         }
 
+        It 'escapes the typed action id in the API path' {
+            Mock Invoke-MdeApi -ParameterFilter { $Path -like 'api/machineactions/a%2Fb*' } {
+                [pscustomobject]@{ id = 'act9'; status = 'Succeeded'; commands = $script:Commands }
+            }
+            Invoke-ConsoleLine 'result a/b?x 1' | Out-Null
+            Should -Invoke Invoke-MdeApi -Times 1 -ParameterFilter { $Path -eq 'api/machineactions/a%2Fb%3Fx' }
+            Should -Invoke Invoke-MdeApi -Times 1 -ParameterFilter { $Path -eq 'api/machineactions/a%2Fb%3Fx/GetLiveResponseResultDownloadLink(index=1)' }
+            Should -Invoke Receive-LiveResponseResult -Times 1 -ParameterFilter { $ActionId -eq 'act9' }
+        }
+
         It 'still tries the link when the action lists no commands' {
             $script:Commands = $null
             Invoke-ConsoleLine 'result act9 4' | Out-Null
@@ -486,6 +496,20 @@ Describe 'Invoke-ConsoleLine' {
         Should -Invoke Invoke-MdeApi -Times 1 -ParameterFilter {
             $Path -eq 'api/machineactions/act1/cancel' -and $Body.Comment -eq 'wrong  host now'
         }
+    }
+
+    It 'escapes the action id it cancels' {
+        Mock Invoke-MdeApi {}
+        Mock Write-Transcript {}
+        Invoke-ConsoleLine 'cancel ../machines/x' | Out-Null
+        Should -Invoke Invoke-MdeApi -Times 1 -ParameterFilter { $Path -eq 'api/machineactions/..%2Fmachines%2Fx/cancel' }
+    }
+
+    It 'refuses a dot-segment action id' {
+        Mock Invoke-MdeApi {}
+        { Invoke-ConsoleLine 'cancel ..' } | Should -Throw '*not a machine action id*'
+        { Invoke-ConsoleLine 'result .' } | Should -Throw '*not a machine action id*'
+        Should -Invoke Invoke-MdeApi -Times 0
     }
 
     It 'throws on a usage error under -Command' {

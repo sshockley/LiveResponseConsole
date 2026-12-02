@@ -502,6 +502,15 @@ function Invoke-MdeApi {
     throw "Gave up after $MaxRetries retries on $Method $uri"
 }
 
+function Get-MachineActionPath {
+    <# The API path for one machine action. The id is typed by the analyst, so it is
+       escaped to stay one path segment; '.' and '..' would survive escaping and be
+       resolved as dot-segments, landing on a different endpoint. #>
+    param([Parameter(Mandatory)][string]$ActionId)
+    if ($ActionId -in '.', '..') { throw "'$ActionId' is not a machine action id." }
+    'api/machineactions/{0}' -f [uri]::EscapeDataString($ActionId)
+}
+
 function Resolve-MdeMachine {
     <# Looks a device up by -Id, or by -Name. A -Name that is a 40-hex machine id is
        treated as one, so prompts can accept either. #>
@@ -1050,7 +1059,8 @@ function Invoke-ConsoleLine {
             }
             $idx = if ($parts.Count -gt 1) { [int]$parts[1] } else { 0 }
 
-            $act = Invoke-MdeApi -Path "api/machineactions/$aid"
+            $actPath = Get-MachineActionPath $aid
+            $act = Invoke-MdeApi -Path $actPath
             # The API omits commands on some actions. Then the index can't be checked here,
             # and the download link request reports a bad one.
             $ctype = 'RunScript'
@@ -1066,8 +1076,10 @@ function Invoke-ConsoleLine {
             }
             Write-Status "  $($act.status), command $idx is $ctype" 'Dim'
 
-            $link = (Invoke-MdeApi -Path "api/machineactions/$aid/GetLiveResponseResultDownloadLink(index=$idx)").value
-            Receive-LiveResponseResult -Url $link -CommandType $ctype -ActionId $aid -Index $idx
+            $link = (Invoke-MdeApi -Path "$actPath/GetLiveResponseResultDownloadLink(index=$idx)").value
+            # Name saved files after the id the API returned, not the typed one.
+            $savedId = if ($act.id) { $act.id } else { $aid }
+            Receive-LiveResponseResult -Url $link -CommandType $ctype -ActionId $savedId -Index $idx
             break
         }
 
@@ -1093,7 +1105,7 @@ function Invoke-ConsoleLine {
         'cancel' {
             if (-not $parts) { Write-Usage 'Usage: cancel <actionId> [comment]'; break }
             $c = if ($parts.Count -gt 1) { @($parts | Select-Object -Skip 1) -join ' ' } else { 'Cancelled by analyst' }
-            Invoke-MdeApi -Method POST -Path "api/machineactions/$($parts[0])/cancel" -Body @{ Comment = $c } | Out-Null
+            Invoke-MdeApi -Method POST -Path "$(Get-MachineActionPath $parts[0])/cancel" -Body @{ Comment = $c } | Out-Null
             Write-Transcript @{ event = 'cancel'; actionId = $parts[0]; comment = $c }
             Write-Status 'Cancellation requested.' 'Good'
             break
