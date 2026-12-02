@@ -41,6 +41,7 @@ BeforeAll {
     function Get-AccessToken { 'token' }
     function Invoke-LiveResponseAction { param($Commands, $ActionComment) }
     function Show-ActionResult { param($Action) }
+    function Receive-LiveResponseResult { param($Url, $CommandType, $ActionId, $Index) }
 
     function New-Response {
         param([int]$Code, [string]$Content = '', [hashtable]$Headers = @{})
@@ -423,6 +424,58 @@ Describe 'Invoke-ConsoleLine' {
             Mock Read-Host { 'y' }
             Invoke-ConsoleLine 'library delete Tool.ps1' | Out-Null
             Should -Invoke Invoke-MdeApi -Times 1 -ParameterFilter { $Method -eq 'DELETE' -and $Path -eq 'api/libraryfiles/Tool.ps1' }
+        }
+    }
+
+    Context 'result' {
+        BeforeEach {
+            $script:Commands = @(
+                [pscustomobject]@{ command = [pscustomobject]@{ type = 'PutFile' } },
+                [pscustomobject]@{ command = [pscustomobject]@{ type = 'RunScript' } },
+                [pscustomobject]@{ command = [pscustomobject]@{ type = 'GetFile' } }
+            )
+            Mock Invoke-MdeApi -ParameterFilter { $Path -eq 'api/machineactions/act9' } {
+                [pscustomobject]@{ id = 'act9'; status = 'Succeeded'; commands = $script:Commands }
+            }
+            Mock Invoke-MdeApi -ParameterFilter { $Path -like '*GetLiveResponseResultDownloadLink*' } {
+                [pscustomobject]@{ value = 'https://blob.test/r' }
+            }
+            Mock Receive-LiveResponseResult {}
+        }
+
+        It 'fetches the requested index with its command type' {
+            Invoke-ConsoleLine 'result act9 2' | Should -BeTrue
+            Should -Invoke Invoke-MdeApi -Times 1 -ParameterFilter { $Path -eq 'api/machineactions/act9/GetLiveResponseResultDownloadLink(index=2)' }
+            Should -Invoke Receive-LiveResponseResult -Times 1 -ParameterFilter { $CommandType -eq 'GetFile' -and $Index -eq 2 }
+        }
+
+        It 'refuses an index past the last command without requesting a link' {
+            Invoke-ConsoleLine 'result act9 3' | Out-Null
+            Should -Invoke Write-Status -ParameterFilter { $Message -like '*has 3 command(s); index must be 0-2*' }
+            Should -Invoke Invoke-MdeApi -Times 0 -ParameterFilter { $Path -like '*GetLiveResponseResultDownloadLink*' }
+        }
+
+        It 'refuses a non-numeric index instead of using 0' {
+            Invoke-ConsoleLine 'result act9 two' | Out-Null
+            Should -Invoke Write-Status -ParameterFilter { $Message -like "Index 'two' is not a number*" }
+            Should -Invoke Invoke-MdeApi -Times 0
+        }
+
+        It 'explains that a PutFile has no result' {
+            Invoke-ConsoleLine 'result act9' | Out-Null
+            Should -Invoke Write-Status -ParameterFilter { $Message -like '*is a PutFile*' }
+            Should -Invoke Receive-LiveResponseResult -Times 0
+        }
+
+        It 'throws on a bad index under -Command' {
+            $script:NonInteractive = $true
+            { Invoke-ConsoleLine 'result act9 5' } | Should -Throw '*index must be 0-2*'
+        }
+
+        It 'still tries the link when the action lists no commands' {
+            $script:Commands = $null
+            Invoke-ConsoleLine 'result act9 4' | Out-Null
+            Should -Invoke Receive-LiveResponseResult -Times 1 -ParameterFilter { $CommandType -eq 'RunScript' -and $Index -eq 4 }
         }
     }
 

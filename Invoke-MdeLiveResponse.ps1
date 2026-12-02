@@ -1045,13 +1045,24 @@ function Invoke-ConsoleLine {
             # when the local session dropped while the action kept running.
             if (-not $parts) { Write-Usage 'Usage: result <actionId> [index]'; break }
             $aid = $parts[0]
-            $idx = if ($parts.Count -gt 1 -and $parts[1] -match '^\d+$') { [int]$parts[1] } else { 0 }
+            if ($parts.Count -gt 1 -and $parts[1] -notmatch '^\d+$') {
+                Write-Usage "Index '$($parts[1])' is not a number. Usage: result <actionId> [index]"; break
+            }
+            $idx = if ($parts.Count -gt 1) { [int]$parts[1] } else { 0 }
 
             $act = Invoke-MdeApi -Path "api/machineactions/$aid"
+            # The API omits commands on some actions. Then the index can't be checked here,
+            # and the download link request reports a bad one.
             $ctype = 'RunScript'
             if ($act.commands) {
-                $c = @($act.commands)[$idx]
-                if ($c) { $ctype = $c.command.type }
+                $cmds = @($act.commands)
+                if ($idx -ge $cmds.Count) {
+                    Write-Usage "Action $aid has $($cmds.Count) command(s); index must be 0-$($cmds.Count - 1)."; break
+                }
+                $ctype = $cmds[$idx].command.type
+                if ($ctype -eq 'PutFile') {
+                    Write-Usage "Command $idx of action $aid is a PutFile, which has no result to fetch."; break
+                }
             }
             Write-Status "  $($act.status), command $idx is $ctype" 'Dim'
 
