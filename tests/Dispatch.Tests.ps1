@@ -24,7 +24,7 @@ BeforeAll {
     }
 
     foreach ($name in 'Invoke-MdeApi', 'Get-RetryAfterSecond', 'Invoke-ConsoleLine', 'Invoke-LibraryCommand', 'Split-CommandLine', 'Build-ChainedCommand', 'Write-Usage',
-        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256', 'Format-LastSeen', 'Get-MachineActionPath') {
+        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256', 'Format-LastSeen', 'Get-MachineActionPath', 'Show-MachineSummary') {
         $fn = $ast.Find({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -308,19 +308,25 @@ Describe 'Invoke-ConsoleLine' {
         Invoke-ConsoleLine 'QUIT' | Should -BeFalse
     }
 
-    It 'shows the last contact time when opening a device' {
+    It 'shows the same device summary as startup when opening a device' {
         $seen = [datetime]::SpecifyKind([datetime]'2026-12-01T10:00:00', 'Utc')
-        Mock Resolve-MdeMachine { [pscustomobject]@{ id = 'm2'; computerDnsName = 'host2'; lastSeen = $seen } }
+        Mock Resolve-MdeMachine {
+            [pscustomobject]@{ id = 'm2'; computerDnsName = 'host2'; osPlatform = 'Windows11'; healthStatus = 'Active'; lastSeen = $seen }
+        }
+        Mock Write-Host {}
         Invoke-ConsoleLine 'open host2' | Should -BeTrue
         $script:Machine.id | Should -Be 'm2'
         $expected = $seen.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
-        Should -Invoke Write-Status -ParameterFilter { $Message -like "  last seen $expected*ago)" }
+        Should -Invoke Write-Host -ParameterFilter { $Object -eq '  device : host2  (Windows11)' }
+        Should -Invoke Write-Host -ParameterFilter { $Object -eq '  id     : m2' }
+        Should -Invoke Write-Host -ParameterFilter { $Object -like "  health : Active   last seen $expected*ago)" }
     }
 
     It 'says never when an opened device has not reported lastSeen' {
-        Mock Resolve-MdeMachine { [pscustomobject]@{ id = 'm2'; computerDnsName = 'host2'; lastSeen = $null } }
+        Mock Resolve-MdeMachine { [pscustomobject]@{ id = 'm2'; computerDnsName = 'host2'; healthStatus = 'Inactive'; lastSeen = $null } }
+        Mock Write-Host {}
         Invoke-ConsoleLine 'open host2' | Out-Null
-        Should -Invoke Write-Status -ParameterFilter { $Message -eq '  last seen never' }
+        Should -Invoke Write-Host -ParameterFilter { $Object -eq '  health : Inactive   last seen never' }
     }
 
     It 'shows lastSeen as local time and age in machine details' {

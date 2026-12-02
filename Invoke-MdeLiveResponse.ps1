@@ -1039,7 +1039,7 @@ function Invoke-ConsoleLine {
                 lastSeen = $script:Machine.lastSeen
             }
             Write-Status "Now targeting $($script:Machine.computerDnsName)" 'Good'
-            Write-Status "  last seen $(Format-LastSeen $script:Machine.lastSeen)" 'Dim'
+            Show-MachineSummary
             break
         }
 
@@ -1245,15 +1245,22 @@ function Read-ConsoleLine {
     Read-Host
 }
 
+function Show-MachineSummary {
+    <# The target's name, platform, id, health and last contact, as shown at startup and
+       after 'open'. #>
+    $m = $script:Machine
+    Write-Host ("  device : {0}  ({1})" -f $m.computerDnsName, $m.osPlatform)
+    Write-Host ("  id     : {0}" -f $m.id)
+    Write-Host ("  health : {0}   last seen {1}" -f $m.healthStatus, (Format-LastSeen $m.lastSeen))
+}
+
 function Start-Repl {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Runs the local prompt loop; the function itself changes no system state.')]
     param()
     Write-Host ''
     Write-Status "Live Response session context established." 'Good'
-    Write-Host ("  device : {0}  ({1})" -f $script:Machine.computerDnsName, $script:Machine.osPlatform)
-    Write-Host ("  id     : {0}" -f $script:Machine.id)
-    Write-Host ("  health : {0}   last seen {1}" -f $script:Machine.healthStatus, (Format-LastSeen $script:Machine.lastSeen))
+    Show-MachineSummary
     Write-Host ("  log    : {0}" -f $script:LogFile) -ForegroundColor DarkGray
     Write-Host '  Type "help" for commands. Each command is a tenant-logged machine action.' -ForegroundColor DarkGray
     Write-Host ''
