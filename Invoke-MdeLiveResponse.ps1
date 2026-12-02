@@ -29,8 +29,9 @@
     - The target device's RBAC device group needs a remediation level assigned.
 
 .NOTES
-    Rate limits (as documented): 10 runliveresponse calls/min, 25 concurrent sessions
-    tenant-wide, one session per device at a time, RunScript times out at 10 minutes.
+    Rate limits (as documented): 10 runliveresponse calls/min, 50 concurrent sessions
+    tenant-wide, one session per device at a time, RunScript times out at 10 minutes,
+    and an action for an unavailable device stays queued for up to 2 hours.
     All actions are logged tenant-side and appear in the Action center. This script also
     writes a local JSONL transcript for your own case notes.
 
@@ -1040,6 +1041,7 @@ function Invoke-ConsoleLine {
             }
             Write-Status "Now targeting $($script:Machine.computerDnsName)" 'Good'
             Show-MachineSummary
+            Write-HealthWarning
             break
         }
 
@@ -1254,6 +1256,15 @@ function Show-MachineSummary {
     Write-Host ("  health : {0}   last seen {1}" -f $m.healthStatus, (Format-LastSeen $m.lastSeen))
 }
 
+function Write-HealthWarning {
+    <# Warns when the target is not Active. The API queues an action for an unavailable
+       device for up to 2 hours, longer than the default local wait. #>
+    $health = $script:Machine.healthStatus
+    if ($health -ne 'Active') {
+        Write-Status "Device health is '$health'. Actions will queue until it checks in (up to 2 hours)." 'Warn'
+    }
+}
+
 function Start-Repl {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '',
         Justification = 'Runs the local prompt loop; the function itself changes no system state.')]
@@ -1339,9 +1350,7 @@ Write-Status 'Token acquired.' 'Good'
 
 $script:Machine = Resolve-MdeMachine -Name $DeviceName -Id $MachineId
 
-if ($script:Machine.healthStatus -ne 'Active') {
-    Write-Status "Device health is '$($script:Machine.healthStatus)'. Actions will queue until it checks in (up to 3 days)." 'Warn'
-}
+Write-HealthWarning
 
 $mode = if ($script:NonInteractive) { 'command' } else { 'interactive' }
 Write-Transcript @{

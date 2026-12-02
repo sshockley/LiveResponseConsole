@@ -24,7 +24,7 @@ BeforeAll {
     }
 
     foreach ($name in 'Invoke-MdeApi', 'Get-RetryAfterSecond', 'Invoke-ConsoleLine', 'Invoke-LibraryCommand', 'Split-CommandLine', 'Build-ChainedCommand', 'Write-Usage',
-        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256', 'Format-LastSeen', 'Get-MachineActionPath', 'Show-MachineSummary') {
+        'Request-Token', 'Confirm-Action', 'Resolve-MdeMachine', 'Get-StoreCertificate', 'Get-FileSha256', 'Format-LastSeen', 'Get-MachineActionPath', 'Show-MachineSummary', 'Write-HealthWarning') {
         $fn = $ast.Find({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -327,6 +327,14 @@ Describe 'Invoke-ConsoleLine' {
         Mock Write-Host {}
         Invoke-ConsoleLine 'open host2' | Out-Null
         Should -Invoke Write-Host -ParameterFilter { $Object -eq '  health : Inactive   last seen never' }
+        Should -Invoke Write-Status -ParameterFilter { $Level -eq 'Warn' -and $Message -like "Device health is 'Inactive'*up to 2 hours*" }
+    }
+
+    It 'does not warn when the opened device is Active' {
+        Mock Resolve-MdeMachine { [pscustomobject]@{ id = 'm2'; computerDnsName = 'host2'; healthStatus = 'Active' } }
+        Mock Write-Host {}
+        Invoke-ConsoleLine 'open host2' | Out-Null
+        Should -Invoke Write-Status -Times 0 -ParameterFilter { $Level -eq 'Warn' }
     }
 
     It 'shows lastSeen as local time and age in machine details' {

@@ -150,10 +150,10 @@ put winpmem.exe --run Dump-Memory.ps1 -full --get C:\Windows\Temp\mem.raw.gz
 | | |
 |---|---|
 | `runliveresponse` calls | 10/min |
-| Concurrent sessions | 25 tenant-wide |
+| Concurrent sessions | 50 tenant-wide |
 | Per device | one session at a time (`400 ActiveRequestAlreadyExists`) |
 | `RunScript` timeout | 10 min, server-side |
-| Offline device | action queues up to 3 days |
+| Offline device | action queues up to 2 hours (the local wait, `-ActionTimeoutMinutes`, defaults to 15 min; `actions` / `result` pick it up later) |
 | Result download link | valid 30 min, regenerable |
 
 429s are retried with `Retry-After`; tokens refresh automatically.
