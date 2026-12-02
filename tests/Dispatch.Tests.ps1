@@ -322,6 +322,16 @@ Describe 'Invoke-ConsoleLine' {
         Should -Invoke Write-Status -ParameterFilter { $Message -eq '  last seen never' }
     }
 
+    It 'shows lastSeen as local time and age in machine details' {
+        $seen = [datetime]::SpecifyKind([datetime]'2026-12-01T10:00:00', 'Utc')
+        $script:Machine = [pscustomobject]@{ id = 'm1'; computerDnsName = 'host1'; lastSeen = $seen }
+        Mock Out-Host {}
+        Mock Format-List {}
+        Invoke-ConsoleLine 'machine' | Should -BeTrue
+        $expected = $seen.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+        Should -Invoke Format-List -ParameterFilter { $InputObject.lastSeen -like "$expected*ago)" }
+    }
+
     It 'returns true for a blank line' {
         Invoke-ConsoleLine '   ' | Should -BeTrue
     }

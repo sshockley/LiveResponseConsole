@@ -1016,7 +1016,8 @@ function Invoke-ConsoleLine {
 
         'machine' {
             $script:Machine | Select-Object computerDnsName, id, osPlatform, version, healthStatus,
-                riskScore, exposureLevel, lastIpAddress, lastExternalIpAddress, lastSeen, rbacGroupName |
+                riskScore, exposureLevel, lastIpAddress, lastExternalIpAddress,
+                @{ Name = 'lastSeen'; Expression = { Format-LastSeen $_.lastSeen } }, rbacGroupName |
                 Format-List | Out-Host
             break
         }
